@@ -353,13 +353,27 @@ impl MusicEstimator3d {
     /// The `n` highest peaks of a `spectrum` computed with this estimator's grid (e.g. from
     /// [`ifb_music_spectrum`](Self::ifb_music_spectrum)), highest first, picked as
     /// [`estimate_doa`](Self::estimate_doa) picks them.
-    pub fn find_peaks(&self, spectrum: &Spectrum3d, n: usize) -> Vec<Direction> {
-        find_peaks_2d(
+    ///
+    /// # Errors
+    /// [`MusicError::SpectrumGridMismatch`] when the spectrum's shape, azimuths or
+    /// elevations are not this estimator's grid (wrap-around and the reported angles come
+    /// from the estimator); [`MusicError::InvalidAngleGrid`] or
+    /// [`MusicError::InvalidElevationGrid`] for an unusable grid.
+    pub fn find_peaks(&self, spectrum: &Spectrum3d, n: usize) -> Result<Vec<Direction>> {
+        let azimuths = self.azimuth_grid()?;
+        let elevations = self.elevation_grid()?;
+        if spectrum.values.shape() != (elevations.len(), azimuths.len())
+            || spectrum.azimuths != azimuths
+            || spectrum.elevations != elevations
+        {
+            return Err(MusicError::SpectrumGridMismatch);
+        }
+        Ok(find_peaks_2d(
             spectrum,
             self.azimuth_interval,
             n,
             self.covers_full_circle(),
-        )
+        ))
     }
 
     fn doa_from_covariance(
@@ -371,7 +385,7 @@ impl MusicEstimator3d {
         check_not_silent(cov)?;
         let noise_mat = self.noise_subspace(cov, n_sources)?;
         let spectrum = self.spectrum(&noise_mat, frequency)?;
-        Ok(self.find_peaks(&spectrum, n_sources))
+        self.find_peaks(&spectrum, n_sources)
     }
 }
 

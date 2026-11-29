@@ -65,7 +65,7 @@ println!(
 
 // Wideband: IFB-MUSIC spectrum over chosen bins, then its peaks
 let spectrum = estimator.ifb_music_spectrum(&data, 160, 1, Some(&[10]))?;
-let directions = estimator.find_peaks(&spectrum, 1);
+let directions = estimator.find_peaks(&spectrum, 1)?;
 ```
 
 Azimuth is measured in the x-y plane from +x towards +y (as in 2-D), elevation from the x-y

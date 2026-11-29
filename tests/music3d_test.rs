@@ -380,7 +380,7 @@ fn ifb_single_tone_on_its_bin() {
         let data = plane_wave_real(&tetrahedron(), source, 1000.0, SAMPLE_RATE, 4000);
         let spectrum = est.ifb_music_spectrum(&data, 160, 1, Some(&[10])).unwrap();
         assert_eq!(spectrum.values.shape(), (180, 360));
-        let found = est.find_peaks(&spectrum, 1);
+        let found = est.find_peaks(&spectrum, 1).unwrap();
         assert_eq!(found.len(), 1);
         log.record(
             format!("{source:?}"),
@@ -401,7 +401,7 @@ fn ifb_broadband_energy_selected_bins() {
     assert_eq!(bins, [6, 11, 17]);
     let spectrum = est.ifb_music_spectrum(&data, 160, 1, Some(&bins)).unwrap();
     assert!(spectrum.values.iter().all(|v| v.is_finite() && *v > 0.0));
-    assert_directions(&est.find_peaks(&spectrum, 1), &[source], 1.0);
+    assert_directions(&est.find_peaks(&spectrum, 1).unwrap(), &[source], 1.0);
 }
 
 /// Two sources at different frequencies and directions, one bin each: both are among the
@@ -415,7 +415,12 @@ fn ifb_two_sources_at_different_frequencies() {
     let spectrum = est
         .ifb_music_spectrum(&data, 160, 1, Some(&[8, 15]))
         .unwrap();
-    let found: Vec<(f64, f64)> = est.find_peaks(&spectrum, 4).iter().map(degrees).collect();
+    let found: Vec<(f64, f64)> = est
+        .find_peaks(&spectrum, 4)
+        .unwrap()
+        .iter()
+        .map(degrees)
+        .collect();
     for truth in [a, b] {
         let error = found
             .iter()
@@ -471,7 +476,34 @@ fn find_peaks_matches_estimate_doa() {
         .spectrum(&est.noise_subspace(&cov, 2).unwrap(), 1200.0)
         .unwrap();
     assert_eq!(
-        est.find_peaks(&spectrum, 2),
+        est.find_peaks(&spectrum, 2).unwrap(),
         est.estimate_doa(&data, 2, 1200.0).unwrap()
     );
+}
+
+/// IFB-MUSIC on shifted and partial azimuth intervals: peaks found through `find_peaks`
+/// wrap across the seam only on a full circle and are reported inside the interval.
+#[test]
+fn ifb_shifted_and_partial_azimuth_intervals() {
+    let cases = [
+        ((-PI, PI), (350.0, 20.0)),
+        ((2.0 * PI, 4.0 * PI), (0.2, -40.0)),
+        ((PI, 2.0 * PI), (300.0, 15.0)),
+        ((0.0, PI), (10.0, -25.0)),
+    ];
+    for (interval, source) in cases {
+        let est = MusicEstimator3d {
+            azimuth_interval: interval,
+            ..MusicEstimator3d::new(tetrahedron(), SAMPLE_RATE)
+        };
+        let data = plane_wave_real(&tetrahedron(), source, 1000.0, SAMPLE_RATE, 4000);
+        let spectrum = est.ifb_music_spectrum(&data, 160, 1, Some(&[10])).unwrap();
+        let found = est.find_peaks(&spectrum, 1).unwrap();
+        assert_directions(&found, &[source], 1.0);
+        let az = found[0].azimuth;
+        assert!(
+            interval.0 <= az && az < interval.1,
+            "{source:?} in {interval:?}: azimuth {az} outside the interval"
+        );
+    }
 }
