@@ -60,6 +60,10 @@ pub enum MusicError {
     InvalidSampleRate(f64),
     /// An antenna position (the antenna at `index`) is NaN or infinite.
     InvalidAntennaPosition { index: usize },
+    /// A spectrum handed to `MusicEstimator3d::find_peaks` is not on the estimator's
+    /// grid: its values are not `elevation_steps × azimuth_steps`, or its azimuths or
+    /// elevations are not the estimator's.
+    SpectrumGridMismatch,
 }
 
 impl fmt::Display for MusicError {
@@ -130,6 +134,10 @@ impl fmt::Display for MusicError {
             Self::InvalidAntennaPosition { index } => {
                 write!(f, "antenna {index} has a NaN or infinite position")
             }
+            Self::SpectrumGridMismatch => write!(
+                f,
+                "spectrum is not on this estimator's grid: its shape, azimuths or elevations differ"
+            ),
         }
     }
 }

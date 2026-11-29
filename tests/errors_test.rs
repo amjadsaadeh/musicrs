@@ -475,6 +475,10 @@ fn every_error_message() {
              finite interval with start < end within [-π/2, π/2]",
         ),
         (
+            MusicError::SpectrumGridMismatch,
+            "spectrum is not on this estimator's grid: its shape, azimuths or elevations differ",
+        ),
+        (
             MusicError::InvalidFrequency(-1000.0),
             "frequency must be finite and positive, got -1000 Hz",
         ),
@@ -748,4 +752,103 @@ fn estimator_3d_steering_vector() {
     );
     assert_eq!(sv.len(), 4);
     assert!(sv.iter().all(|c| (c.norm() - 1.0).abs() < 1e-12));
+}
+
+/// `find_peaks` takes a public `Spectrum3d`: one whose shape or grids are not the
+/// estimator's is an error, not a panic or a quiet wrong answer.
+#[test]
+fn estimator_3d_find_peaks_errors() {
+    let est = MusicEstimator3d {
+        azimuth_steps: 36,
+        elevation_steps: 18,
+        ..tetrahedron()
+    };
+    let spectrum = est.ifb_music_spectrum(&tone(1000), NFFT, 1, None).unwrap();
+    assert_eq!(est.find_peaks(&spectrum, 1).map(|p| p.len()), Ok(1));
+
+    let mismatch = Err(MusicError::SpectrumGridMismatch);
+    let mut fewer_elevations = spectrum.clone();
+    fewer_elevations.elevations.pop();
+    assert_eq!(est.find_peaks(&fewer_elevations, 1), mismatch);
+    let mut fewer_azimuths = spectrum.clone();
+    fewer_azimuths.azimuths.pop();
+    assert_eq!(est.find_peaks(&fewer_azimuths, 1), mismatch);
+    let mut fewer_rows = spectrum.clone();
+    fewer_rows.values = fewer_rows.values.remove_row(0);
+    assert_eq!(est.find_peaks(&fewer_rows, 1), mismatch);
+    let mut fewer_cols = spectrum.clone();
+    fewer_cols.values = fewer_cols.values.remove_column(0);
+    assert_eq!(est.find_peaks(&fewer_cols, 1), mismatch);
+
+    // Same shape, but computed on another estimator's grid
+    let other = MusicEstimator3d {
+        azimuth_interval: (0.0, PI),
+        ..est.clone()
+    };
+    let other_spectrum = other
+        .ifb_music_spectrum(&tone(1000), NFFT, 1, None)
+        .unwrap();
+    assert_eq!(other_spectrum.values.shape(), spectrum.values.shape());
+    assert_eq!(est.find_peaks(&other_spectrum, 1), mismatch);
+    assert_eq!(other.find_peaks(&spectrum, 1), mismatch);
+
+    // The estimator's own grid is checked first
+    let bad_grid = MusicEstimator3d {
+        azimuth_steps: 0,
+        ..est.clone()
+    };
+    assert!(matches!(
+        bad_grid.find_peaks(&spectrum, 1),
+        Err(MusicError::InvalidAngleGrid { .. })
+    ));
+}
+
+#[test]
+fn estimator_3d_ifb_errors() {
+    let est = tetrahedron();
+    let ifb = |data: &DMatrix<f64>, nfft, n_sources, bins: Option<&[usize]>| {
+        est.ifb_music_spectrum(data, nfft, n_sources, bins)
+            .map(|_| ())
+    };
+    assert_eq!(
+        ifb(&DMatrix::zeros(3, 1000), NFFT, 1, None),
+        Err(MusicError::RowCountMismatch {
+            expected: 4,
+            got: 3
+        })
+    );
+    assert_eq!(
+        ifb(&DMatrix::zeros(4, 0), NFFT, 1, None),
+        Err(MusicError::EmptyData)
+    );
+    assert_eq!(
+        ifb(&with_nan(tone(1000)), NFFT, 1, None),
+        Err(MusicError::NonFiniteData)
+    );
+    assert_eq!(ifb(&tone(1000), 0, 1, None), Err(MusicError::InvalidNfft));
+    assert_eq!(
+        ifb(&tone(100), NFFT, 1, None),
+        Err(MusicError::DataShorterThanWindow {
+            nfft: NFFT,
+            samples: 100
+        })
+    );
+    assert_eq!(ifb(&tone(1000), NFFT, 4, None), Err(TOO_MANY));
+    assert_eq!(ifb(&tone(1000), NFFT, 0, None), Err(MusicError::NoSources));
+    assert_eq!(
+        ifb(&tone(1000), NFFT, 1, Some(&[0, 81, 500])),
+        Err(MusicError::NoUsableBins)
+    );
+    assert_eq!(
+        ifb(&DMatrix::zeros(4, 1000), NFFT, 1, None),
+        Err(MusicError::SilentData)
+    );
+    let bad_grid = MusicEstimator3d {
+        elevation_interval: (0.0, PI),
+        ..tetrahedron()
+    };
+    assert!(matches!(
+        bad_grid.ifb_music_spectrum(&tone(1000), NFFT, 1, Some(&[10])),
+        Err(MusicError::InvalidElevationGrid { .. })
+    ));
 }
