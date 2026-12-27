@@ -20,4 +20,4 @@ faer        = "0.24"
 
 [dev-dependencies]
 hound  = "3.5.1"
-approx = "0.5"
+approx = "0.7"
